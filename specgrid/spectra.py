@@ -13,15 +13,27 @@ class Spectra():
     """
     General-purpose class for preprocessing and normalizing spectra.
     Supports any spectral data (not SN-specific).
+
     """
 
-    def __init__(self, dv=200, dvsmooth=2000):
+    def __init__(self, dv=200, dvsmooth=2000, normalization='astrodash', v_continuum=30000):
+        """
+        Parameters:
+        -----------
+        normalization: str ('astrodash' or 'std')
+            'astrodash': divide by smoothed continuum, subtract 1 (ratio-based).
+            'std':       subtract smoothed continuum, divide by residual std (z-score-based).
+        v_continuum: float
+            Velocity width (km/s) of the moving-average window used to estimate
+            the continuum in reduce_spectrum. Previously hardcoded to 30000.
+        """
 
         self.initial_settings = settings
         self.CSPEED           = 3e5
         self.dv               = dv
         self.dvsmooth         = dvsmooth
-
+        self.normalization    = normalization 
+        self.v_continuum = v_continuum
         self.spectra_nbins    = self._compute_nbins(dv)
         self.initial_settings['spectra_nbins'] = self.spectra_nbins
 
@@ -243,12 +255,14 @@ class Spectra():
 
             mask = ~np.isnan(flux_grid)
 
-            # Shift to non-negative and avoid exact zeros
-            if mask.any():
-                min_val = np.nanmin(flux_grid[mask])
-                if min_val < 0:
-                    flux_grid[mask] += np.abs(min_val)
-                flux_grid[mask] += 1e-20
+            if self.normalization =='astrodash':
+                
+                # Shift to non-negative and avoid exact zeros
+               if mask.any():
+                    min_val = np.nanmin(flux_grid[mask])
+                    if min_val < 0:
+                        flux_grid[mask] += np.abs(min_val)
+                    flux_grid[mask] += 1e-20
 
             flux_grid  = np.nan_to_num(flux_grid,  nan=0.0)
             dflux_grid = np.nan_to_num(dflux_grid, nan=0.0)
@@ -259,20 +273,42 @@ class Spectra():
 
             # 2. Continuum via coarse smoothing
             flux_continuum = np.zeros_like(flux_grid)
-            valid_idx = np.flatnonzero(flux_grid)
-            if len(valid_idx) > 0:
-                start, end = valid_idx[0], valid_idx[-1] + 1
-                flux_continuum[start:end] = self.smooth_spectrum(
-                    flux_grid[start:end],
-                    wave_grid[start:end],
-                    method='moving_average',
-                    velocity=30000,
-                )
-            flux_continuum[flux_continuum == 0] = 1e-20
 
-            # 3. Divide by continuum (AstroDASH convention: subtract 1)
-            flux_cont  = flux_grid  / flux_continuum - 1
-            dflux_cont = dflux_grid / flux_continuum
+            if self.normalization =='astrodash':
+
+                valid_idx = np.flatnonzero(flux_grid)
+                if len(valid_idx) > 0:
+                    start, end = valid_idx[0], valid_idx[-1] + 1
+                    flux_continuum[start:end] = self.smooth_spectrum(
+                        flux_grid[start:end],
+                        wave_grid[start:end],
+                        method='moving_average',
+                        velocity=self.v_continuum,
+                    )
+                flux_continuum[flux_continuum == 0] = 1e-20
+
+                # 3. Divide by continuum (AstroDASH convention: subtract 1)
+                flux_cont  = flux_grid  / flux_continuum - 1
+                dflux_cont = dflux_grid / flux_continuum
+
+            elif self.normalization == 'std':
+                if mask.any():
+                    start, end = np.flatnonzero(mask)[0], np.flatnonzero(mask)[-1] + 1
+                    flux_continuum[start:end] = self.smooth_spectrum(
+                        flux_grid[start:end],
+                        wave_grid[start:end],
+                        method='moving_average',
+                        velocity=self.v_continuum,
+                    )
+
+                # 3. Subtract continuum, divide by std
+                flux_residual = flux_grid - flux_continuum
+                std_residual  = np.std(flux_residual[mask]) if mask.any() else 1.0
+                std_residual  = std_residual if std_residual != 0 else 1.0
+                flux_cont     = flux_residual / std_residual
+                dflux_cont    = dflux_grid   / std_residual
+            
+                
 
             spectra_dict = {
                 'mask':           mask,
@@ -363,7 +399,7 @@ class Spectra():
             or (flux_smoothed, dflux_smoothed) if dvariance is given.
         """
         from scipy.signal import savgol_filter
-
+        from scipy.ndimage import convolve1d
         delta_lambda         = velocity / self.CSPEED * wave[len(wave) // 2]
         average_delta_lambda = np.median(np.diff(wave))
         window_size          = int(delta_lambda // average_delta_lambda)
@@ -375,10 +411,14 @@ class Spectra():
                 polyorder = max(1, window_size - 1)
             flux_smoothed = savgol_filter(spectrum, window_length=window_size, polyorder=polyorder, mode='interp')
 
-        elif method == 'moving_average':
-            kernel        = np.ones(window_size) / window_size
-            flux_smoothed = np.convolve(spectrum, kernel, mode='same')
 
+        elif method == 'moving_average':
+                
+            kernel        = np.ones(window_size) / window_size
+            # flux_smoothed = np.convolve(spectrum, kernel, mode='same')
+            flux_smoothed = convolve1d(spectrum, kernel, mode='nearest')
+            # print(flux_smoothed)
+     
         # Variance propagation: Var(avg) = sum(sigma_i^2) / N^2
         # Only implemented for moving_average.
         if dvariance is not None:

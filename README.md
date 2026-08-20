@@ -13,7 +13,10 @@ Observed spectra come with arbitrary wavelength ranges and varying resolutions. 
 The full reduction pipeline applied to each spectrum is:
 
 1. **`grid_spectrum`** — resamples the input (arbitrary resolution) onto the master log-spaced grid. Smoothing at two velocity scales (`dv` and `dvsmooth`) is used to estimate the uncertainty from the scatter between fine and coarse smoothing.
-2. **Continuum division** — a broad smoothing (30 000 km/s) estimates the continuum. The spectrum is divided by it and shifted by −1, so absorption features appear as negative dips around zero.
+2. **Continuum division** — a broad smoothing (velocity set by `v_continuum`, default 30 000 km/s) estimates the continuum. Two normalization conventions are supported via the `normalization` parameter:
+   - `'astrodash'` (default): divide by the continuum and subtract 1, so absorption features appear as negative dips around zero.
+   - `'std'`: subtract the continuum, then divide by the residual's standard
+     deviation (z-score-style normalization).
 3. **Apodization** — a cosine bell window is applied to the edges of the valid spectral region to suppress ringing from sharp boundaries.
 
 ## Installation
@@ -58,6 +61,8 @@ mask       = result['mask'].iloc[0]    # True where the spectrum has coverage
 |------------|-------------|
 | `dv`       | Velocity resolution of the output grid in km/s. Determines the number of bins via `Δlog₁₀(λ) = dv / c / ln(10)`. |
 | `dvsmooth` | Velocity scale for the coarse smoothing used to estimate uncertainties inside `grid_spectrum`. |
+| `normalization` | Continuum-normalization convention: `'astrodash'` (ratio-based, `flux/continuum − 1`) or `'std'` (subtractive, divided by residual std). |
+| `v_continuum`   | Velocity width (km/s) of the moving-average window used to estimate the continuum in `reduce_spectrum`. |
 
 ### `grid_spectrum(wave, flux, dflux=None)`
 
