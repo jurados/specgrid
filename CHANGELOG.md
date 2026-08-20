@@ -37,7 +37,25 @@ VERSION TEMPLATE
 -->
 
 ## [Unreleased]
-<!-- Add upcoming changes here as you work. Move to a versioned block on release. -->
+
+## [Unreleased]
+### Added
+- `normalization` constructor parameter (`'astrodash'` | `'std'`) to select the
+  continuum-normalization convention used in `reduce_spectrum`.
+- `'std'` normalization mode: subtracts the smoothed continuum from the flux and
+  divides by the residual's standard deviation (z-score-style), as an alternative
+  to the ratio-based AstroDASH convention (`flux/continuum − 1`).
+- `v_continuum` constructor parameter to control the velocity width (km/s) of the
+  continuum-smoothing window.
+
+### Changed
+- Continuum-smoothing velocity is now configurable via `v_continuum` instead of a
+  hardcoded 30 000 km/s. **Default changed to 50 000 km/s**, so existing code using
+  the default constructor will see a different (broader) continuum estimate.
+- `smooth_spectrum`'s `moving_average` method now uses
+  `scipy.ndimage.convolve1d(mode='nearest')` instead of `np.convolve(mode='same')`.
+  Spectrum edges are now padded with the nearest valid value instead of zero, which
+  changes the continuum/smoothing output near the edges of the valid region.
 
 ## [0.1.0] - 2026-05-04
 ### Added
